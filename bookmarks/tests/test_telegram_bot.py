@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 
 from bookmarks.models import Bookmark
 from bookmarks.services import telegram_bot
-from bookmarks.services.telegram_bot import TelegramBot, categorize, parse_message
+from bookmarks.services.telegram_bot import TelegramBot, parse_message
 from bookmarks.services.website_loader import WebsiteMetadata
 from bookmarks.tests.helpers import BookmarkFactoryMixin
 
@@ -87,21 +87,6 @@ class TelegramParseTestCase(TestCase):
         self.assertEqual(parsed.urls, ["https://a.com"])
 
 
-class TelegramCategorizeTestCase(TestCase):
-    def test_categorize(self):
-        self.assertEqual(categorize("https://www.youtube.com/watch?v=1"), ["video"])
-        self.assertEqual(categorize("https://youtu.be/1"), ["video"])
-        self.assertEqual(categorize("https://music.youtube.com/x"), ["music"])
-        self.assertEqual(categorize("https://github.com/a/b"), ["code"])
-        self.assertEqual(categorize("https://en.wikipedia.org/wiki/X"), ["reference"])
-        self.assertEqual(categorize("https://docs.djangoproject.com/"), ["reference"])
-        self.assertEqual(categorize("https://arxiv.org/abs/1"), ["paper"])
-        self.assertEqual(categorize("https://www.google.com/maps/place/x"), ["maps"])
-        self.assertEqual(categorize("https://example.com"), [])
-        self.assertEqual(categorize("https://notgithub.com"), [])
-        self.assertEqual(categorize("invalid"), [])
-
-
 class TelegramAllowFromTestCase(TestCase):
     def test_parse_allow_from(self):
         entries = telegram_bot.parse_allow_from(" 123 , @Bob=bob,carol, ,")
@@ -148,7 +133,7 @@ class TelegramBotHandleTestCase(TestCase, BookmarkFactoryMixin):
         self.assertEqual(bookmark.title, "Example Title")
         self.assertEqual(bookmark.description, "Desc")
         self.assertEqual(bookmark.notes, "my notes")
-        self.assertCountEqual(bookmark.tag_names, ["tool", "code"])
+        self.assertCountEqual(bookmark.tag_names, ["tool"])
         self.assertIn("Saved: Example Title", self.sent[0][1])
 
     def test_applies_auto_tagging_rules(self):

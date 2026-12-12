@@ -402,7 +402,6 @@ Enables a Telegram bot that bookmarks links sent to it. The bot is not a separat
 
 When a link is sent to the bot, it:
 - loads the title and description of the website
-- adds a category tag based on the domain (for example `video` for YouTube, `code` for GitHub, `paper` for arXiv)
 - applies the user's [auto tagging](/auto-tagging) rules
 - adds hashtags from the message (`#tag`) as tags
 - saves any other text from the message as notes

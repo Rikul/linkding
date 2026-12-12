@@ -4,9 +4,8 @@ Telegram bot integration.
 Runs a long-polling Telegram bot as a daemon thread inside the background task
 processor (Huey consumer), so no separate service is needed. Users listed in
 LD_TELEGRAM_ALLOW_FROM can send links to the bot, which are then added as
-bookmarks. The bot loads the website title and description, adds category tags
-based on the domain, applies the user's auto-tagging rules, and turns hashtags
-in the message into tags. Any remaining text in the message is stored as notes.
+bookmarks. The bot loads the website title and description, applies the user's
+auto-tagging rules, and turns hashtags in the message into tags. Any remaining text in the message is stored as notes.
 
 Configuration (environment variables):
 
@@ -23,7 +22,6 @@ import os
 import re
 import threading
 from dataclasses import dataclass, field
-from urllib.parse import urlparse
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -42,171 +40,6 @@ MAX_RETRY_DELAY = 300
 
 HASHTAG_PATTERN = re.compile(r"(?<!\w)#([\w\-]+)", re.UNICODE)
 URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-
-# Domain based categories. A domain matches if it is equal to, or a subdomain
-# of, one of the listed domains.
-CATEGORY_DOMAINS = {
-    "video": [
-        "youtube.com",
-        "youtu.be",
-        "vimeo.com",
-        "twitch.tv",
-        "dailymotion.com",
-        "tiktok.com",
-        "nebula.tv",
-    ],
-    "code": [
-        "github.com",
-        "gitlab.com",
-        "bitbucket.org",
-        "codeberg.org",
-        "sr.ht",
-        "pypi.org",
-        "npmjs.com",
-        "crates.io",
-        "pkg.go.dev",
-        "huggingface.co",
-    ],
-    "qa": [
-        "stackoverflow.com",
-        "stackexchange.com",
-        "superuser.com",
-        "serverfault.com",
-        "askubuntu.com",
-        "quora.com",
-    ],
-    "social": [
-        "twitter.com",
-        "x.com",
-        "bsky.app",
-        "mastodon.social",
-        "threads.net",
-        "facebook.com",
-        "instagram.com",
-        "linkedin.com",
-        "reddit.com",
-    ],
-    "news": [
-        "news.ycombinator.com",
-        "lobste.rs",
-        "bbc.com",
-        "bbc.co.uk",
-        "nytimes.com",
-        "theguardian.com",
-        "reuters.com",
-        "apnews.com",
-        "theverge.com",
-        "arstechnica.com",
-        "techcrunch.com",
-        "wired.com",
-        "cnn.com",
-    ],
-    "article": [
-        "medium.com",
-        "substack.com",
-        "dev.to",
-        "hashnode.dev",
-        "wordpress.com",
-        "blogspot.com",
-    ],
-    "reference": [
-        "wikipedia.org",
-        "wikimedia.org",
-        "readthedocs.io",
-        "readthedocs.org",
-        "developer.mozilla.org",
-        "docs.python.org",
-        "learn.microsoft.com",
-    ],
-    "paper": [
-        "arxiv.org",
-        "doi.org",
-        "semanticscholar.org",
-        "researchgate.net",
-        "acm.org",
-        "ieee.org",
-        "nature.com",
-    ],
-    "music": [
-        "spotify.com",
-        "soundcloud.com",
-        "bandcamp.com",
-        "music.apple.com",
-        "music.youtube.com",
-    ],
-    "podcast": [
-        "podcasts.apple.com",
-        "pocketcasts.com",
-        "overcast.fm",
-    ],
-    "shopping": [
-        "amazon.com",
-        "amazon.de",
-        "amazon.co.uk",
-        "ebay.com",
-        "etsy.com",
-        "aliexpress.com",
-    ],
-    "recipe": [
-        "allrecipes.com",
-        "seriouseats.com",
-        "bbcgoodfood.com",
-        "cooking.nytimes.com",
-    ],
-    "maps": [
-        "maps.google.com",
-        "goo.gl",
-        "openstreetmap.org",
-    ],
-}
-
-# Path based hints, for domains that host different kinds of content
-CATEGORY_PATH_HINTS = [
-    ("google.com", "/maps", "maps"),
-    ("docs.", "", "reference"),
-]
-
-
-def _domain_matches(host: str, domain: str) -> bool:
-    return host == domain or host.endswith("." + domain)
-
-
-def categorize(url: str) -> list[str]:
-    """Return category tag names for a URL, based on its domain."""
-    try:
-        parsed = urlparse(url)
-    except ValueError:
-        return []
-    host = (parsed.hostname or "").lower()
-    if host.startswith("www."):
-        host = host[4:]
-    if not host:
-        return []
-
-    # Find the most specific matching domain, so that for example
-    # music.youtube.com is categorized as music, not video
-    best_category = None
-    best_length = 0
-    for category, domains in CATEGORY_DOMAINS.items():
-        for domain in domains:
-            if _domain_matches(host, domain) and len(domain) > best_length:
-                best_category = category
-                best_length = len(domain)
-
-    if best_category:
-        return [best_category]
-
-    path = parsed.path or ""
-    for host_part, path_prefix, category in CATEGORY_PATH_HINTS:
-        host_match = (
-            host.startswith(host_part)
-            if host_part.endswith(".")
-            else _domain_matches(host, host_part)
-        )
-        if host_match and path.startswith(path_prefix):
-            return [category]
-
-    return []
 
 
 @dataclass
@@ -493,13 +326,8 @@ class TelegramBot:
         except Exception as error:
             logger.warning(f"Telegram: failed to load metadata for {url}: {error}")
 
-        tag_names = list(parsed.tags)
-        for category in categorize(url):
-            if category not in tag_names:
-                tag_names.append(category)
-
         bookmark = bookmark_service.create_bookmark(
-            bookmark, build_tag_string(tag_names), owner
+            bookmark, build_tag_string(parsed.tags), owner
         )
         bookmark.refresh_from_db()
         reply = f"Saved: {bookmark.resolved_title}\n{url}"

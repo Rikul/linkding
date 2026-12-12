@@ -377,6 +377,12 @@ def start():
 
     if not settings.LD_TELEGRAM_ENABLED:
         return
+    if settings.LD_DISABLE_BACKGROUND_TASKS:
+        logger.warning(
+            "Telegram: background tasks are disabled, bot not started. "
+            "Unset LD_DISABLE_BACKGROUND_TASKS to use the bot."
+        )
+        return
     if not settings.LD_TELEGRAM_BOT_TOKEN:
         logger.error("Telegram: LD_TELEGRAM_BOT_TOKEN is not set, bot not started")
         return

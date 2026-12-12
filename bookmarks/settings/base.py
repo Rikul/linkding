@@ -174,6 +174,20 @@ LD_DISABLE_BACKGROUND_TASKS = os.getenv("LD_DISABLE_BACKGROUND_TASKS", False) in
     "1",
 )
 
+# Telegram bot integration
+# The bot runs as a background thread inside the background task processor,
+# so it requires background tasks to be enabled.
+LD_TELEGRAM_ENABLED = os.getenv("LD_TELEGRAM_ENABLED", False) in (
+    True,
+    "True",
+    "true",
+    "1",
+)
+LD_TELEGRAM_BOT_TOKEN = os.getenv("LD_TELEGRAM_BOT_TOKEN", "")
+# Comma-separated list of Telegram user IDs or usernames that may use the bot.
+# Each entry can optionally be mapped to a linkding user: <telegram>=<linkding>
+LD_TELEGRAM_ALLOW_FROM = os.getenv("LD_TELEGRAM_ALLOW_FROM", "")
+
 # Huey task queue
 HUEY = {
     "huey_class": "huey.SqliteHuey",

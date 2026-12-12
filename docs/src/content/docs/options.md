@@ -408,7 +408,7 @@ When a link is sent to the bot, it:
 
 If a link is already bookmarked, the bot reports that and only adds new hashtags as tags. Messages can contain multiple links.
 
-The bot runs as a background task, so it requires background tasks to be enabled. If `LD_DISABLE_BACKGROUND_TASKS` is enabled, the bot does not start and a warning is logged on startup.
+The bot runs as a background task, so it requires background tasks to be enabled. If `LD_DISABLE_BACKGROUND_TASKS` is enabled, the bot does not start.
 
 ### `LD_TELEGRAM_BOT_TOKEN`
 

@@ -3,7 +3,6 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
 
-from bookmarks import checks
 from bookmarks.models import Bookmark
 from bookmarks.services import telegram_bot
 from bookmarks.services.telegram_bot import TelegramBot, parse_message
@@ -210,15 +209,6 @@ class TelegramStartTestCase(TestCase):
         with mock.patch("threading.Thread") as thread:
             telegram_bot.start()
             thread.assert_not_called()
-
-    @override_settings(LD_TELEGRAM_ENABLED=True, LD_DISABLE_BACKGROUND_TASKS=True)
-    def test_check_warns_when_background_tasks_disabled(self):
-        warnings = checks.telegram_requires_background_tasks(None)
-        self.assertEqual([w.id for w in warnings], ["bookmarks.W001"])
-
-    @override_settings(LD_TELEGRAM_ENABLED=True, LD_DISABLE_BACKGROUND_TASKS=False)
-    def test_check_passes_when_background_tasks_enabled(self):
-        self.assertEqual(checks.telegram_requires_background_tasks(None), [])
 
     @override_settings(
         LD_TELEGRAM_ENABLED=True,

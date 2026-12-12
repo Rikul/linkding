@@ -171,7 +171,8 @@ class TelegramBot:
             raise TelegramError(self._redact(error)) from None
         if not data.get("ok"):
             raise TelegramError(
-                f"{method} failed: {data.get('error_code')} {data.get('description')}"
+                f"{method} failed: {data.get('error_code')} {data.get('description')}",
+                error_code=data.get("error_code"),
             )
         return data.get("result")
 
@@ -193,45 +194,69 @@ class TelegramBot:
 
     # Polling
 
+    def initialize(self):
+        me = self.api("getMe")
+        logger.info(f"Telegram bot started as @{me.get('username')}")
+        # Long polling does not work while a webhook is set
+        self.api("deleteWebhook")
+
+    def poll(self):
+        try:
+            updates = self.api(
+                "getUpdates",
+                http_timeout=POLL_TIMEOUT + 10,
+                offset=self.offset,
+                timeout=POLL_TIMEOUT,
+                allowed_updates=["message"],
+            )
+        except TelegramError as error:
+            # 409 Conflict: a webhook was set, remove it so polling can resume
+            if error.error_code == 409:
+                self.api("deleteWebhook")
+            raise
+
+        for update in updates or []:
+            self.offset = update["update_id"] + 1
+            try:
+                close_old_connections()
+                self.handle_update(update)
+            except Exception:
+                logger.exception("Telegram: failed to handle update")
+                self.reply_failure(update)
+            finally:
+                close_old_connections()
+
+    def reply_failure(self, update: dict):
+        # The update is acknowledged with the next poll, so let the user know
+        # that it was not saved instead of dropping it silently
+        message = update.get("message") or {}
+        chat_id = (message.get("chat") or {}).get("id")
+        if chat_id is not None:
+            self.send_message(
+                chat_id,
+                "Failed to save, please try again.",
+                message.get("message_id"),
+            )
+
     def run(self, stop_event: threading.Event | None = None):
         stop_event = stop_event or threading.Event()
         retry_delay = MIN_RETRY_DELAY
-
-        try:
-            me = self.api("getMe")
-            logger.info(f"Telegram bot started as @{me.get('username')}")
-            # Long polling does not work while a webhook is set
-            self.api("deleteWebhook")
-        except TelegramError as error:
-            logger.error(f"Telegram: failed to initialize bot: {error}")
+        initialized = False
 
         while not stop_event.is_set():
             try:
-                updates = self.api(
-                    "getUpdates",
-                    http_timeout=POLL_TIMEOUT + 10,
-                    offset=self.offset,
-                    timeout=POLL_TIMEOUT,
-                    allowed_updates=["message"],
-                )
+                if not initialized:
+                    self.initialize()
+                    initialized = True
+                self.poll()
                 retry_delay = MIN_RETRY_DELAY
             except TelegramError as error:
+                step = "polling" if initialized else "initialization"
                 logger.warning(
-                    f"Telegram: polling failed, retrying in {retry_delay}s: {error}"
+                    f"Telegram: {step} failed, retrying in {retry_delay}s: {error}"
                 )
                 stop_event.wait(retry_delay)
                 retry_delay = min(retry_delay * 2, MAX_RETRY_DELAY)
-                continue
-
-            for update in updates or []:
-                self.offset = update["update_id"] + 1
-                try:
-                    close_old_connections()
-                    self.handle_update(update)
-                except Exception:
-                    logger.exception("Telegram: failed to handle update")
-                finally:
-                    close_old_connections()
 
     # Handling
 
@@ -337,7 +362,9 @@ class TelegramBot:
 
 
 class TelegramError(Exception):
-    pass
+    def __init__(self, message, error_code: int | None = None):
+        super().__init__(message)
+        self.error_code = error_code
 
 
 _start_lock = threading.Lock()

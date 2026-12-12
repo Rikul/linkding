@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # Bootstrap script that gets executed in new Docker containers
 
+is_true() {
+  case "$1" in
+    True|true|1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 LD_SERVER_HOST="${LD_SERVER_HOST:-[::]}"
 LD_SERVER_PORT="${LD_SERVER_PORT:-9090}"
 
@@ -34,7 +41,8 @@ if [ "$LD_SUPERVISOR_MANAGED" = "True" ]; then
 # Default: start background task processor as daemon, then uwsgi as main process
 else
   # The Telegram bot runs inside the background task processor
-  if [ "$LD_DISABLE_BACKGROUND_TASKS" != "True" ] || [ "$LD_TELEGRAM_ENABLED" = "True" ]; then
+  # Accept the same truthy values as the Django settings (True, true, 1)
+  if ! is_true "$LD_DISABLE_BACKGROUND_TASKS" || is_true "$LD_TELEGRAM_ENABLED"; then
     supervisord -c supervisord-tasks.conf
   fi
   exec uwsgi --http $LD_SERVER_HOST:$LD_SERVER_PORT uwsgi.ini

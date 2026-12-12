@@ -210,3 +210,53 @@ class TelegramStartTestCase(TestCase):
             telegram_bot.start()
             thread.assert_called_once()
             thread.return_value.start.assert_called_once()
+
+
+class TelegramPollingTestCase(TestCase):
+    def setUp(self):
+        self.bot = TelegramBot("TOKEN", "111")
+        self.sent = []
+        self.bot.send_message = lambda chat_id, text, reply_to=None: self.sent.append(
+            (chat_id, text)
+        )
+
+    def test_retries_initialization(self):
+        stop_event = mock.Mock()
+        stop_event.is_set.side_effect = [False, False, True]
+        calls = []
+
+        def api(method, **kwargs):
+            calls.append(method)
+            if method == "deleteWebhook" and calls.count("deleteWebhook") == 1:
+                raise telegram_bot.TelegramError("network error")
+            if method == "getMe":
+                return {"username": "bot"}
+            return []
+
+        self.bot.api = api
+        self.bot.run(stop_event)
+        self.assertEqual(
+            calls, ["getMe", "deleteWebhook", "getMe", "deleteWebhook", "getUpdates"]
+        )
+        stop_event.wait.assert_called_once_with(telegram_bot.MIN_RETRY_DELAY)
+
+    def test_deletes_webhook_on_conflict(self):
+        calls = []
+
+        def api(method, **kwargs):
+            calls.append(method)
+            if method == "getUpdates":
+                raise telegram_bot.TelegramError("conflict", error_code=409)
+
+        self.bot.api = api
+        with self.assertRaises(telegram_bot.TelegramError):
+            self.bot.poll()
+        self.assertEqual(calls, ["getUpdates", "deleteWebhook"])
+
+    def test_replies_when_handling_fails(self):
+        update = {"update_id": 5, "message": make_message("https://example.com")}
+        self.bot.api = lambda method, **kwargs: [update]
+        with mock.patch.object(self.bot, "handle_update", side_effect=Exception("db")):
+            self.bot.poll()
+        self.assertEqual(self.bot.offset, 6)
+        self.assertEqual(self.sent, [(999, "Failed to save, please try again.")])

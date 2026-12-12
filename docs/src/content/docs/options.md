@@ -393,3 +393,36 @@ Example: `LD_SINGLEFILE_OPTIONS=--user-agent="Mozilla/5.0 (Macintosh; Intel Mac 
 Values: `true` or `false` | Default =  `false`
 
 Set uWSGI [disable-logging](https://uwsgi-docs.readthedocs.io/en/latest/Options.html#disable-logging) parameter to disable request logs, except for requests with a client (4xx) or server (5xx) error response.
+
+### `LD_TELEGRAM_ENABLED`
+
+Values: `True`, `False` | Default = `False`
+
+Enables a Telegram bot that bookmarks links sent to it. The bot is not a separate service: it runs as a background thread of the background task processor inside the linkding container, using long polling, so no public URL or webhook is required.
+
+When a link is sent to the bot, it:
+- loads the title and description of the website
+- adds a category tag based on the domain (for example `video` for YouTube, `code` for GitHub, `paper` for arXiv)
+- applies the user's [auto tagging](/auto-tagging) rules
+- adds hashtags from the message (`#tag`) as tags
+- saves any other text from the message as notes
+
+If a link is already bookmarked, the bot reports that and only adds new hashtags as tags. Messages can contain multiple links.
+
+The bot is started together with the background task processor. If `LD_DISABLE_BACKGROUND_TASKS` is enabled, the task processor is still started when the bot is enabled.
+
+### `LD_TELEGRAM_BOT_TOKEN`
+
+Values: `String` | Default = None
+
+The token of the Telegram bot, which you get when creating a bot with [@BotFather](https://t.me/BotFather).
+
+### `LD_TELEGRAM_ALLOW_FROM`
+
+Values: `String` | Default = None
+
+Comma-separated list of Telegram user IDs or usernames that are allowed to use the bot. Messages from anyone else are rejected, so this needs to be set for the bot to do anything. Users that are not allowed get a reply with their Telegram user ID, which you can then add to this list.
+
+By default, bookmarks are added to the user configured with `LD_SUPERUSER_NAME`, or the first superuser. Each entry can be mapped to a specific linkding user by appending `=<linkding username>`.
+
+Example: `LD_TELEGRAM_ALLOW_FROM=123456789,@bob=bob`

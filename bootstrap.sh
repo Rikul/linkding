@@ -33,7 +33,8 @@ if [ "$LD_SUPERVISOR_MANAGED" = "True" ]; then
   exec supervisord -c supervisord-all.conf
 # Default: start background task processor as daemon, then uwsgi as main process
 else
-  if [ "$LD_DISABLE_BACKGROUND_TASKS" != "True" ]; then
+  # The Telegram bot runs inside the background task processor
+  if [ "$LD_DISABLE_BACKGROUND_TASKS" != "True" ] || [ "$LD_TELEGRAM_ENABLED" = "True" ]; then
     supervisord -c supervisord-tasks.conf
   fi
   exec uwsgi --http $LD_SERVER_HOST:$LD_SERVER_PORT uwsgi.ini

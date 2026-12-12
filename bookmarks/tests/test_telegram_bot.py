@@ -157,6 +157,59 @@ class TelegramBotHandleTestCase(TestCase, BookmarkFactoryMixin):
         self.assertIn("new", bookmark.tag_names)
         self.assertIn("Already saved", self.sent[0][1])
 
+    def test_existing_bookmark_only_adds_hashtags(self):
+        bookmark = self.setup_bookmark(
+            user=self.superuser, url="https://example.com", title="Old"
+        )
+        # Rules added after the bookmark was saved must not be applied
+        self.superuser.profile.auto_tagging_rules = "example.com auto"
+        self.superuser.profile.save()
+        # Simulate a concurrent edit after the bot has read the bookmark
+        stale = Bookmark.objects.get(id=bookmark.id)
+        Bookmark.objects.filter(id=bookmark.id).update(title="New")
+        with mock.patch.object(Bookmark, "query_existing") as query_existing:
+            query_existing.return_value.first.return_value = stale
+            self.handle(make_message("https://example.com #new"))
+        bookmark.refresh_from_db()
+        self.assertEqual(bookmark.title, "New")
+        self.assertEqual(bookmark.tag_names, ["new"])
+
+    def test_rejects_non_web_links(self):
+        for url in ["javascript:alert(1)", "javascript://%0Aalert(1)", "ftp://a.com"]:
+            self.sent.clear()
+            message = make_message(
+                "click",
+                [{"type": "text_link", "offset": 0, "length": 5, "url": url}],
+            )
+            self.handle(message)
+            self.assertEqual(Bookmark.objects.count(), 0, url)
+            self.assertIn("skipped", self.sent[0][1], url)
+
+    @override_settings(LD_DISABLE_URL_VALIDATION=True)
+    def test_rejects_non_web_links_without_url_validation(self):
+        message = make_message(
+            "click",
+            [
+                {
+                    "type": "text_link",
+                    "offset": 0,
+                    "length": 5,
+                    "url": "javascript://%0Aalert(1)",
+                }
+            ],
+        )
+        self.handle(message)
+        self.assertEqual(Bookmark.objects.count(), 0)
+        self.assertIn("Not a web link", self.sent[0][1])
+
+    def test_rejects_invalid_links(self):
+        self.handle(make_message("https://exa mple"))
+        self.assertEqual(Bookmark.objects.count(), 0)
+
+    def test_skips_oversized_hashtags(self):
+        self.handle(make_message("https://example.com #" + "a" * 65 + " #ok"))
+        self.assertEqual(Bookmark.objects.get().tag_names, ["ok"])
+
     def test_metadata_failure_still_saves(self):
         self.load_metadata.side_effect = Exception("boom")
         self.handle(make_message("https://example.com"))

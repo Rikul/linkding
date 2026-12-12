@@ -25,15 +25,21 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.db import close_old_connections
+from django.utils import timezone
 
 from bookmarks.models import Bookmark, build_tag_string
 from bookmarks.services import bookmarks as bookmark_service
 from bookmarks.services import http_client, website_loader
+from bookmarks.services.tags import get_or_create_tags
+from bookmarks.validators import BookmarkURLValidator
 
 logger = logging.getLogger(__name__)
 
 API_BASE_URL = "https://api.telegram.org"
+MAX_TAG_LENGTH = 64  # Tag.name max_length
+ALLOWED_SCHEMES = ("http://", "https://")
 POLL_TIMEOUT = 50  # seconds, Telegram long polling timeout
 MIN_RETRY_DELAY = 5
 MAX_RETRY_DELAY = 300
@@ -102,7 +108,9 @@ def parse_message(message: dict) -> ParsedMessage:
 
     # Remove duplicates, keep order
     urls = list(dict.fromkeys(urls))
-    tags = list(dict.fromkeys(tag.lower() for tag in tags if tag))
+    tags = list(
+        dict.fromkeys(tag.lower() for tag in tags if tag and len(tag) <= MAX_TAG_LENGTH)
+    )
 
     return ParsedMessage(urls=urls, tags=tags, notes=notes)
 
@@ -331,15 +339,24 @@ class TelegramBot:
     def add_bookmark(self, owner: User, url: str, parsed: ParsedMessage) -> str:
         if len(url) > 2048:
             return f"Link is too long: {url[:100]}..."
+        # Only allow web links, text links in Telegram can use any scheme,
+        # such as javascript:
+        if not url.lower().startswith(ALLOWED_SCHEMES):
+            return f"Not a web link, skipped: {url[:100]}"
+        try:
+            BookmarkURLValidator()(url)
+        except ValidationError:
+            return f"Invalid link, skipped: {url[:100]}"
 
         existing = Bookmark.query_existing(owner, url).first()
         if existing:
-            if parsed.tags:
-                tag_names = existing.tag_names + [
-                    tag for tag in parsed.tags if tag not in existing.tag_names
-                ]
-                bookmark_service.update_bookmark(
-                    existing, build_tag_string(tag_names), owner
+            new_tags = [tag for tag in parsed.tags if tag not in existing.tag_names]
+            if new_tags:
+                # Only add the hashtags, without saving other fields of the
+                # bookmark or re-running auto-tagging
+                existing.tags.add(*get_or_create_tags(new_tags, owner))
+                Bookmark.objects.filter(id=existing.id).update(
+                    date_modified=timezone.now()
                 )
             return f"Already saved: {existing.resolved_title}\n{url}"
 
